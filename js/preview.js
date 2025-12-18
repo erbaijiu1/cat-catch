@@ -175,8 +175,9 @@ class FilePreview {
         const selectedItems = this.getSelectedItems();
 
         const hasItems = selectedItems.length > 0;
+        // 移除chromeLimitSize限制，因为现在支持分块处理大文件
         const canMerge = selectedItems.length === 2 && (
-            selectedItems.every(item => (item.size ?? 0) <= G.chromeLimitSize && isMedia(item)) ||
+            selectedItems.every(item => isMedia(item)) ||
             selectedItems.every(isM3U8)
         );
 
@@ -773,9 +774,9 @@ class FilePreview {
         localStorage.setItem('downloadData', JSON.stringify(data));
 
         // 如果大于2G 询问是否使用流式下载
-        if (!extra.ffmpeg && !G.downStream && Math.max(...data.map(item => item._size)) > G.chromeLimitSize && confirm(i18n("fileTooLargeStream", ["2G"]))) {
-            extra.downStream = 1;
-        }
+        // if (!extra.ffmpeg && !G.downStream && Math.max(...data.map(item => item._size)) > G.chromeLimitSize && confirm(i18n("fileTooLargeStream", ["2G"]))) {
+        //     extra.downStream = 1;
+        // }
         // 发送消息给下载器
         chrome.runtime.sendMessage(chrome.runtime.id, { Message: "catDownload", data: data }, (message) => {
             // 不存在下载器或者下载器出错 新建一个下载器

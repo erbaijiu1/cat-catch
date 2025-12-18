@@ -921,9 +921,8 @@ function catDownload(data, extra = {}) {
     localStorage.setItem('downloadData', JSON.stringify(data));
 
     // 如果大于2G 询问是否使用流式下载
-    if (!extra.ffmpeg && !G.downStream && Math.max(...data.map(item => item._size)) > G.chromeLimitSize && confirm(i18n("fileTooLargeStream", ["2G"]))) {
-        extra.downStream = 1;
-    }
+    // 移除大文件流式下载提示，因为现在支持分块处理
+    // 大文件会自动分块下载，不需要特殊处理
     // 发送消息给下载器
     chrome.runtime.sendMessage(chrome.runtime.id, { Message: "catDownload", data: data }, (message) => {
         // 不存在下载器或者下载器出错 新建一个下载器
@@ -1009,11 +1008,11 @@ function mergeDownButtonCheck(data) {
 }
 function mergeDownButton() {
     const [checkedData, maxSize] = getCheckedData();
-    if (checkedData.length != 2 || (!G.isFirefox && maxSize > G.chromeLimitSize)) {
-        // $mergeDown.hide();
-        $mergeDown.attr('disabled', true);
-        return;
-    }
+    // if (checkedData.length != 2 || (!G.isFirefox && maxSize > G.chromeLimitSize)) {
+    //     // $mergeDown.hide();
+    //     $mergeDown.attr('disabled', true);
+    //     return;
+    // }
     if (checkedData.every(mergeDownButtonCheck) || checkedData.every(data => isM3U8(data))) {
         // $mergeDown.show();
         $mergeDown.removeAttr('disabled');

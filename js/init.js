@@ -171,7 +171,7 @@ G.OptionLists = {
     M3u8AutoClose: false,
     // 第三方服务地址
     onlineServiceAddress: 0,
-    chromeLimitSize: 1.8 * 1024 * 1024 * 1024,
+    chromeLimitSize: 1 * 1024 * 1024 * 1024,
     blockUrl: [],
     blockUrlWhite: false,
     maxLength: G.isMobile ? 999 : 9999,

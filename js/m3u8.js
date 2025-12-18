@@ -67,7 +67,7 @@ let _m3u8Content;   // 储存m3u8文件内容
 /* m3u8 解析工具 */
 const hls = new Hls({
     enableWorker: false,
-    debug: false
+    debug: false 
 });  // hls.js 对象
 const _fragments = []; // 储存切片对象
 const keyContent = new Map(); // 储存key的内容
@@ -720,21 +720,30 @@ function parseTs(data) {
 }
 /**
  * 估算整个视频大小
- * 获取3个切片大小 取平均值 * 切片数量
- * @param {Array} url ts对象数组
+ * 随机获取5个切片大小 取平均值 * 切片数量
+ * @param {Array} fragments ts对象数组
  */
 async function estimateSize(fragments) {
     if (!fragments || fragments.length === 0) return;
 
-    const samplesToCheck = Math.min(3, fragments.length);
+    // 随机选择最多5个不重复的索引
+    const totalFragments = fragments.length;
+    const samplesToCheck = Math.min(5, totalFragments);
+    const randomIndices = new Set();
+    
+    // 生成随机索引直到达到所需数量
+    while (randomIndices.size < samplesToCheck) {
+        randomIndices.add(Math.floor(Math.random() * totalFragments));
+    }
+    
     let totalSize = 0;
     let successfulFetches = 0;
-
     const promises = [];
 
-    for (let i = 0; i < samplesToCheck; i++) {
+    // 使用随机索引进行取样
+    for (const index of randomIndices) {
         promises.push(
-            fetch(fragments[i].url, {
+            fetch(fragments[index].url, {
                 method: "HEAD",
                 headers: requestHeaders,
             }).then(function (response) {
@@ -746,7 +755,7 @@ async function estimateSize(fragments) {
                     }
                 }
             }).catch(function (error) {
-                console.log(`Error estimating file size for sample ${i}:`, error);
+                console.log(`Error estimating file size for sample ${index}:`, error);
             })
         );
     }
@@ -1097,9 +1106,9 @@ $("#mergeTs").click(async function () {
     $progress.html(`0/${end - start + 1}`); // 进度显示
 
     // 估算检查文件大小
-    if (!$("#StreamSaver").prop("checked") && estimateFileSize > G.chromeLimitSize && confirm(i18n("fileTooLargeStream", ["2G"]))) {
-        $("#StreamSaver").prop("checked", true);
-    }
+    // if (!$("#StreamSaver").prop("checked") && estimateFileSize > G.chromeLimitSize && confirm(i18n("fileTooLargeStream", ["2G"]))) {
+    //     $("#StreamSaver").prop("checked", true);
+    // }
 
     // 流式下载
     if ($("#StreamSaver").prop("checked")) {
@@ -1111,8 +1120,80 @@ $("#mergeTs").click(async function () {
         return;
     }
     $("#stopDownload").show();
-    downloadNew(start, end + 1);
+    // downloadNew(start, end + 1);
+    downloadNew_split(start, end + 1)
 });
+
+// 新增一个方法，根据estimateFileSize的大小，按chromeLimitSize来分成多个段，再调用     downloadNew(start, end + 1);
+function downloadNew_split(start, end) {
+    // 如果文件大小不超过限制，直接下载
+    if (estimateFileSize <= G.chromeLimitSize || estimateFileSize === 0) {
+        downloadNew(start, end);
+        return;
+    }
+    
+    // 计算每个部分应该包含的切片数量
+    const fragmentsPerPart = Math.max(1, Math.floor(_fragments.length * (G.chromeLimitSize / estimateFileSize)));
+    const totalParts = Math.ceil((end - start) / fragmentsPerPart);
+    
+    $progress.html(`文件过大 (${byteToSize(estimateFileSize)})，将分成 ${totalParts} 部分下载...`);
+    
+    let currentStart = start;
+    const parts = [];
+    
+    // 创建分段
+    for (let i = 0; i < totalParts; i++) {
+        const partEnd = Math.min(currentStart + fragmentsPerPart, end, _fragments.length);
+        if (currentStart >= partEnd) break;
+        
+        parts.push({start: currentStart, end: partEnd});
+        currentStart = partEnd;
+    }
+    
+    // 顺序下载各部分（避免内存问题）
+    let currentPart = 0;
+    const downloadNextPart = () => {
+        if (currentPart >= parts.length) {
+            $progress.html('所有分段下载完成');
+            return;
+        }
+        
+        const part = parts[currentPart];
+        $progress.html(`正在下载第 ${currentPart + 1}/${parts.length} 部分 (${part.start + 1} - ${part.end})...`);
+        
+        // 下载当前部分
+        const down = downloadNew(part.start, part.end);
+        
+        // 使用标志确保事件只触发一次
+        let completed = false;
+        
+        const onCompleted = () => {
+            if (completed) return;
+            completed = true;
+            
+            currentPart++;
+            downloadNextPart();
+        };
+        
+        const onError = () => {
+            if (completed) return;
+            completed = true;
+            
+            $progress.html(`<b>第 ${currentPart + 1} 部分下载失败</b>`);
+            // 选项1：停止后续下载
+            // return;
+
+            // 选项2：继续下载其他部分
+            currentPart++;
+            downloadNextPart();
+        };
+        
+        down.on('allCompleted', onCompleted);
+        down.on('downloadError', onError);
+    };
+    
+    downloadNextPart();
+}
 
 // 添加ts 参数
 $("#tsAddArg").click(function () {
@@ -1469,6 +1550,7 @@ function downloadNew(start = 0, end = _fragments.length) {
             $fileDuration.html("");
         }, 1000);
     });
+    return down;
 }
 function addInitSegmentData(buffer, initSegment) {
     let initSegmentData = initData.get(initSegment.url);
@@ -1522,12 +1604,12 @@ function mergeTsNew(down) {
          * chrome每个进程限制2G内存 处理2G视频可能导致超过限制。1.8G是安全值。
          * firefox 不受影响
          */
-        if (!G.isFirefox && fileBlob.size > G.chromeLimitSize) {
-            $progress.html(i18n("fileTooLarge", ["2G"]));
-            apiDownload(fileBlob, fileName, ext);
-            down.destroy();
-            return;
-        }
+        // if (!G.isFirefox && fileBlob.size > G.chromeLimitSize) {
+        //     $progress.html(i18n("fileTooLarge", ["2G"]));
+        //     apiDownload(fileBlob, fileName, ext);
+        //     down.destroy();
+        //     return;
+        // }
         if (customFilename && originalExt) {
             fileName += "." + originalExt;
         } else if (ext != "mp4" && ext != "mp3") {
